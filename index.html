@@ -31,22 +31,29 @@ footer{max-width:1200px;margin:auto;padding:0 16px 30px;color:var(--mute);font-s
 #newrow{max-width:1200px;margin:6px auto 0;padding:4px 16px 10px;display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity}
 #newrow .card{flex:0 0 150px;scroll-snap-align:start}
 #more{display:block;margin:0 auto 30px}
+#sticky{position:sticky;top:0;z-index:20;background:var(--bg);border-bottom:1px solid var(--line)}
+.panel{max-width:1200px;margin:auto;padding:0 16px 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.panel select{max-width:100%}#ftoggle{display:none}
+@media(max-width:700px){#ftoggle{display:inline-block}.panel{display:none}#sticky.open .panel{display:flex}}
 </style>
 </head>
 <body>
 <header><h1>Streaming-Dashboard</h1><div id="stand">Lade …</div></header>
+<div id="sticky">
 <div class="bar">
   <input id="q" type="search" placeholder="Titel suchen">
+  <button id="ftoggle" type="button" aria-expanded="false">Filter</button>
+</div>
+<div class="panel">
   <span id="prov"></span>
   <select id="typ"><option value="">Film &amp; Serie</option><option>Film</option><option>Serie</option></select>
   <select id="genre"><option value="">Alle Genres</option></select>
-</div>
-<div class="bar">
   <input id="y1" type="number" placeholder="Jahr von"><input id="y2" type="number" placeholder="Jahr bis">
-  <select id="min"><option value="0">IMDb ab …</option><option>6</option><option>7</option><option>7.5</option><option>8</option></select>
+  <select id="min"><option value="0">IMDb: alle</option><option value="6">IMDb ab 6</option><option value="6.5">IMDb ab 6,5</option><option value="7">IMDb ab 7</option><option value="7.5">IMDb ab 7,5</option><option value="8">IMDb ab 8</option><option value="8.5">IMDb ab 8,5</option><option value="9">IMDb ab 9</option></select>
   <select id="sort"><option value="imdb">Sortiert nach IMDb</option><option value="meta">Sortiert nach Metascore</option><option value="date">Neueste zuerst</option><option value="title">Titel A–Z</option></select>
   <label class="chk"><input id="neu" type="checkbox"> Neuerscheinungen (90 Tage)</label>
   <label class="chk"><input id="fav" type="checkbox"> Nur Merkliste</label>
+</div>
 </div>
 <div class="newhead" id="newhead">Neuerscheinungen</div>
 <section id="newrow" aria-label="Neuerscheinungen"></section>
@@ -99,6 +106,7 @@ function render(reset){
   else grid.append(...r.slice(0,shown).map(i=>card(i,false)));
   $("more").hidden=r.length<=shown;
 }
+$("ftoggle").onclick=()=>{const o=$("sticky").classList.toggle("open");$("ftoggle").setAttribute("aria-expanded",o)};
 $("more").onclick=()=>{shown+=60;render(false)};
 fetch("titles.json",{cache:"no-cache"}).then(r=>r.json()).then(d=>{
   items=d.items;
