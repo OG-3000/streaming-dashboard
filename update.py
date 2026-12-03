@@ -52,6 +52,7 @@ for kind in ("movie", "tv"):
                 break
 
 items = []
+pos = {}
 for key, e in found.items():
     r, kind = e["raw"], e["kind"]
     date = r.get("release_date") or r.get("first_air_date") or ""
@@ -65,13 +66,14 @@ for key, e in found.items():
     prev = old.get(key, {})
     for k in ("imdb_id", "imdb", "imdb_votes", "meta", "rated"):
         item[k] = prev.get(k)
+    item["_pos"] = pos.get(kind, 0); pos[kind] = item["_pos"] + 1
     items.append(item)
 
 def stale(i):
     return not i["rated"] or (now - datetime.datetime.fromisoformat(i["rated"])).days >= MAX_AGE_DAYS
 
 # Erst Titel ohne Bewertung, dann die ältesten. So füllt sich der große Katalog über mehrere Tage.
-todo = sorted((i for i in items if stale(i)), key=lambda i: i["rated"] or "")[:OMDB_PER_RUN]
+todo = sorted((i for i in items if stale(i)), key=lambda i: (i["rated"] or "", i["_pos"]))[:OMDB_PER_RUN]
 num = lambda s: float(s.replace(",", "")) if s and s.replace(",", "").replace(".", "").isdigit() else None
 for item in todo:
     kind = "movie" if item["type"] == "Film" else "tv"
@@ -91,6 +93,8 @@ for item in todo:
         print("OMDb-Tageslimit erreicht, der Rest folgt beim nächsten Lauf.")
         break
 
+for i in items:
+    i.pop("_pos", None)
 items.sort(key=lambda i: (i["imdb"] or 0), reverse=True)
 with open("titles.json", "w", encoding="utf-8") as f:
     json.dump({"updated": now.isoformat(), "region": REGION, "items": items}, f, ensure_ascii=False)
