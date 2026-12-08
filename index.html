@@ -35,6 +35,8 @@ footer{max-width:1200px;margin:auto;padding:0 16px 30px;color:var(--mute);font-s
 .panel{max-width:1200px;margin:auto;padding:0 16px 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .panel select{max-width:100%}#ftoggle{display:none}
 @media(max-width:700px){#ftoggle{display:inline-block}.panel{display:none}#sticky.open .panel{display:flex}}
+.desc{font-size:.78rem;color:var(--mute);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.desc.open{-webkit-line-clamp:unset}
 </style>
 </head>
 <body>
@@ -90,7 +92,9 @@ function card(i,isNew){
   f.onclick=()=>{favs.has(i.key)?favs.delete(i.key):favs.add(i.key);saveFavs();render(false)};
   sc.append(im,mt,f);
   const pv=document.createElement("div");pv.className="m";pv.textContent=i.providers.join(", ");
-  b.append(t,m,sc,pv);c.append(p,b);return c;
+  b.append(t,m,sc,pv);
+  if(i.overview){const d=document.createElement("div");d.className="desc";d.textContent=i.overview;d.title="Antippen zum Auf-/Zuklappen";d.onclick=()=>d.classList.toggle("open");b.append(d)}
+  c.append(p,b);return c;
 }
 function render(reset){
   if(reset!==false)shown=60;
