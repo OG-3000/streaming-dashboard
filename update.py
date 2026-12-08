@@ -1,11 +1,12 @@
 """Holt Titel (TMDB) + Bewertungen (OMDb) und schreibt titles.json."""
-import os, json, time, datetime, urllib.request, urllib.parse
+import os, json, time, datetime, gzip, io, urllib.request, urllib.parse
 
 TMDB = os.environ["TMDB_API_KEY"]
 OMDB = os.environ["OMDB_API_KEY"]
 REGION = os.environ.get("REGION", "AT")
 PAGES = int(os.environ.get("PAGES", "500"))      # 500 = TMDB-Maximum, bricht bei Ende der Liste selbst ab
-OMDB_PER_RUN = int(os.environ.get("OMDB_PER_RUN", "900"))  # unter dem Free-Limit von 1000/Tag
+OMDB_PER_RUN = int(os.environ.get("OMDB_PER_RUN", "900"))  # nur für Metascore, unter dem Free-Limit von 1000/Tag
+EXT_PER_RUN = int(os.environ.get("EXT_PER_RUN", "4000"))   # IMDb-IDs pro Lauf von TMDB holen
 MAX_AGE_DAYS = 14                                 # Bewertungen max. so alt, bevor neu geholt
 PROVIDERS = {"Netflix": "8", "Disney+": "337", "Prime Video": "9|119"}
 now = datetime.datetime.now(datetime.timezone.utc)
@@ -64,7 +65,7 @@ for key, e in found.items():
         "overview": (r.get("overview") or "")[:240],
     }
     prev = old.get(key, {})
-    for k in ("imdb_id", "imdb", "imdb_votes", "meta", "rated"):
+    for k in ("imdb_id", "imdb", "imdb_votes", "meta", "rated", "ext_done"):
         item[k] = prev.get(k)
     item["_pos"] = pos.get(kind, 0); pos[kind] = item["_pos"] + 1
     items.append(item)
@@ -72,21 +73,44 @@ for key, e in found.items():
 def stale(i):
     return not i["rated"] or (now - datetime.datetime.fromisoformat(i["rated"])).days >= MAX_AGE_DAYS
 
-# Erst Titel ohne Bewertung, dann die ältesten. So füllt sich der große Katalog über mehrere Tage.
-todo = sorted((i for i in items if stale(i)), key=lambda i: (i["rated"] or "", i["_pos"]))[:OMDB_PER_RUN]
-num = lambda s: float(s.replace(",", "")) if s and s.replace(",", "").replace(".", "").isdigit() else None
-for item in todo:
-    kind = "movie" if item["type"] == "Film" else "tv"
-    if not item["imdb_id"]:
-        ext = tmdb(f"/{kind}/{item['tmdb_id']}/external_ids") or {}
-        item["imdb_id"] = ext.get("imdb_id")
-    if not item["imdb_id"]:
-        item["rated"] = now.isoformat()
+# 1) IMDb-IDs von TMDB (einmalig pro Titel, wird gemerkt)
+n = 0
+for item in items:
+    if item["imdb_id"] or item.get("ext_done") or n >= EXT_PER_RUN:
         continue
+    n += 1
+    kind = "movie" if item["type"] == "Film" else "tv"
+    ext = tmdb(f"/{kind}/{item['tmdb_id']}/external_ids")
+    if ext is None:
+        continue
+    item["imdb_id"] = ext.get("imdb_id") or None
+    item["ext_done"] = True
+
+# 2) IMDb-Bewertungen aus dem offiziellen IMDb-Datensatz (Filme UND Serien, täglich aktuell, kein Limit)
+ids = {i["imdb_id"] for i in items if i["imdb_id"]}
+try:
+    raw = urllib.request.urlopen("https://datasets.imdbws.com/title.ratings.tsv.gz", timeout=180).read()
+    ratings = {}
+    with gzip.open(io.BytesIO(raw), "rt", encoding="utf-8") as f:
+        next(f)
+        for line in f:
+            t, r, v = line.rstrip("\n").split("\t")
+            if t in ids:
+                ratings[t] = (float(r), int(v))
+    for i in items:
+        if i["imdb_id"] in ratings:
+            i["imdb"], i["imdb_votes"] = ratings[i["imdb_id"]]
+    print(f"IMDb-Datensatz: {len(ratings)} von {len(ids)} Titeln bewertet.")
+except Exception as e:
+    print("IMDb-Datensatz nicht geladen, alte Werte bleiben:", e)
+
+# 3) Metascore über OMDb (nur Filme, bei Serien gibt es fast nie einen)
+num = lambda s: float(s) if s and s.replace(".", "").isdigit() else None
+todo = sorted((i for i in items if i["type"] == "Film" and i["imdb_id"] and stale(i)),
+              key=lambda i: (i["rated"] or "", -(i["imdb_votes"] or 0)))[:OMDB_PER_RUN]
+for item in todo:
     o = get(f"https://www.omdbapi.com/?apikey={OMDB}&i={item['imdb_id']}")
     if o and o.get("Response") == "True":
-        item["imdb"] = num(o.get("imdbRating"))
-        item["imdb_votes"] = int(num(o.get("imdbVotes")) or 0) or None
         item["meta"] = int(num(o.get("Metascore")) or 0) or None
         item["rated"] = now.isoformat()
     elif o and "limit" in str(o.get("Error", "")).lower():
@@ -98,4 +122,4 @@ for i in items:
 items.sort(key=lambda i: (i["imdb"] or 0), reverse=True)
 with open("titles.json", "w", encoding="utf-8") as f:
     json.dump({"updated": now.isoformat(), "region": REGION, "items": items}, f, ensure_ascii=False)
-print(f"{len(items)} Titel gespeichert, {len(todo)} Bewertungen angefragt.")
+print(f"{len(items)} Titel gespeichert, {len(todo)} Metascores angefragt.")
