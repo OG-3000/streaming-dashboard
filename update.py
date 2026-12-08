@@ -9,7 +9,19 @@ OMDB_PER_RUN = int(os.environ.get("OMDB_PER_RUN", "900"))  # nur für Metascore,
 EXT_PER_RUN = int(os.environ.get("EXT_PER_RUN", "4000"))   # IMDb-IDs pro Lauf von TMDB holen
 MAX_AGE_DAYS = 14                                 # Bewertungen max. so alt, bevor neu geholt
 PROVIDERS = {"Netflix": "8", "Disney+": "337", "Prime Video": "9|119"}
+EXCLUDE_INDIAN = os.environ.get("EXCLUDE_INDIAN", "1") == "1"
+INDIAN_LANGS = {"hi", "ta", "te", "ml", "kn", "bn", "mr", "pa", "gu", "or", "as", "bho", "sa"}
 now = datetime.datetime.now(datetime.timezone.utc)
+
+def is_indian(it):
+    return it.get("original_language") in INDIAN_LANGS or "IN" in (it.get("origin_country") or [])
+
+def short(text, n=260):
+    text = " ".join((text or "").split())
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0].rstrip(",;:- ")
+    return cut + " …"
 
 def get(url):
     err = None
@@ -46,6 +58,8 @@ for kind in ("movie", "tv"):
             if not d or not d.get("results"):
                 break
             for it in d["results"]:
+                if EXCLUDE_INDIAN and is_indian(it):
+                    continue
                 key = f"{kind}-{it['id']}"
                 e = found.setdefault(key, {"raw": it, "kind": kind, "providers": set()})
                 e["providers"].add(prov)
@@ -62,7 +76,7 @@ for key, e in found.items():
         "title": r.get("title") or r.get("name"), "date": date, "year": int(date[:4]) if date[:4].isdigit() else None,
         "genres": [genres[kind].get(g) for g in r.get("genre_ids", []) if genres[kind].get(g)],
         "providers": sorted(e["providers"]), "poster": r.get("poster_path"),
-        "overview": (r.get("overview") or "")[:240],
+        "overview": short(r.get("overview")),
     }
     prev = old.get(key, {})
     for k in ("imdb_id", "imdb", "imdb_votes", "meta", "rated", "ext_done"):
